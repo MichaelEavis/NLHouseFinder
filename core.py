@@ -17,6 +17,8 @@ INTERIORS = ("shell", "upholstered", "furnished")
 FIELDS = ("url", "title", "city", "price", "price_note", "area", "bedrooms", "kind", "interior",
           "available", "image", "posted_days")
 BLOCK_PAUSE = 6 * 3600
+CONTACTS_PER_CHECK = 30  # home pages opened per site after each check, to look up contact details
+CONTACT_DAYS = 30  # look again after this long
 DEEP_EVERY = 4 * 3600
 STALE_DAYS = 3  # a listing the site itself dates older than this is not announced as new
 
@@ -102,6 +104,7 @@ class Core:
               image text, posted_days int, dkey text, first_seen real, last_seen real, fresh int);
             create table if not exists marks(id text primary key, stage text, note text default '', at real);
             create table if not exists targets(id text primary key, seq int, deep_at real);
+            create table if not exists contacts(url text primary key, data text, at real);
             create table if not exists kv(k text primary key, v text);""")
             # Homes saved by the first version have photo links to a server that no longer exists.
             self.db.execute("update listings set image='https://ikwilhuren.nu' || replace(substr(image, "
@@ -255,6 +258,7 @@ class Core:
             with self.lock, self.db:
                 self.db.execute("delete from listings where last_seen<? and id not in (select id from marks)",
                                 (time.time() - 60 * 86400,))
+                self.db.execute("delete from contacts where at<?", (time.time() - 90 * 86400,))
             seen, hits, hidden = set(), [], self.settings["hidden"]
             for l in new:
                 if l["source"] in hidden:
@@ -264,10 +268,63 @@ class Core:
                     seen.add(key)
                     hits.append(l)
             if hits:
+                self.fill_contacts([l for l in hits if len(hits) <= 3])  # so the alert can say whom to call
+                for l in hits:
+                    l["contact"] = self.contact(l)
                 self.put("alert_error", self.notifier.send(conf, hits, {s.id: s.name for s in self.sources}))
             return hits
         finally:
             self.scanning = False
+
+    # ---- contact details
+
+    def src(self, id):
+        return next((s for s in self.sources if s.id == id), None)
+
+    def contact(self, l, cache=None):
+        """How to respond to a home: the site's way, plus phone and email where the site lists them openly."""
+        src = self.src(l["source"])
+        if not src:
+            return None
+        key = l["id"].split(":", 1)[1]
+        page = src.contact_url(key, l["url"])
+        if cache is None:
+            with self.lock:
+                cache = {r[0]: r[1] for r in self.db.execute("select url, data from contacts where url=?", (page,))}
+        return {"how": src.how, "reply": src.reply_url(key, l["url"]), **json.loads(cache.get(page) or "{}")}
+
+    def fill_contacts(self, rows, stop=lambda: False):
+        """Open the pages that list contact details, for homes where we do not have them yet."""
+        since, todo, off = time.time() - CONTACT_DAYS * 86400, {}, self.settings["disabled"]
+        with self.lock:
+            have = {r[0] for r in self.db.execute("select url from contacts where at>?", (since,))}
+        for l in rows:
+            src = self.src(l["source"])
+            page = src and src.id not in off and src.contact_url(l["id"].split(":", 1)[1], l["url"])
+            if page and page not in have and self.status.get(src.id, {}).get("pause_until", 0) < time.time():
+                todo.setdefault(src, {})[page] = None  # a dict keeps the order and drops doubles
+
+        def fill(src):
+            for page in list(todo[src])[:CONTACTS_PER_CHECK]:
+                if stop():
+                    return
+                try:
+                    data = src.parse_contact(self.client.get(page)[0])
+                except web.NotFound:
+                    data = {}  # the home is gone
+                except web.Blocked as e:
+                    with self.lock:
+                        self.status[src.id] = {**self.status.get(src.id, {}), "error": str(e), "pause_until": time.time() + BLOCK_PAUSE}
+                    return
+                except Exception:
+                    traceback.print_exc()
+                    return  # try again after the next check
+                with self.lock, self.db:
+                    self.db.execute("insert or replace into contacts values(?,?,?)",
+                                    (page, json.dumps({k: v for k, v in data.items() if v}), time.time()))
+        if todo:
+            with ThreadPoolExecutor(len(todo)) as pool:
+                list(pool.map(fill, todo))
 
     def run(self):
         while True:
@@ -276,9 +333,12 @@ class Core:
                 self.scan()
             except Exception:
                 traceback.print_exc()
-            wait = self.settings["interval"] * 60
-            self.next_scan = time.time() + wait
-            self.wake.wait(wait)
+            self.next_scan = time.time() + self.settings["interval"] * 60
+            try:
+                self.fill_contacts(self.state()["listings"], self.wake.is_set)
+            except Exception:
+                traceback.print_exc()
+            self.wake.wait(max(0, self.next_scan - time.time()))
 
     # ---- what the page shows
 
@@ -289,6 +349,7 @@ class Core:
             rows = [dict(r) for r in self.db.execute(
                 "select l.*, m.stage, m.note from listings l left join marks m on m.id=l.id order by first_seen desc, "
                 "coalesce(posted_days, 0), l.rowid")]
+            cache = {r[0]: r[1] for r in self.db.execute("select url, data from contacts")}
         known = {}  # matching homes per site, hidden sites included
         out, by_key, hidden = [], {}, self.settings["hidden"]
         for r in rows:
@@ -299,10 +360,12 @@ class Core:
                 continue
             if not r["searches"] and not r["stage"]:
                 continue
-            r["also"] = []
+            r["also"], r["contact"] = [], self.contact(r, cache)
             twin = by_key.get(r["dkey"]) if r["dkey"] else None
             if twin and twin["source"] != r["source"] and not r["stage"]:
                 twin["also"].append({"source": r["source"], "url": r["url"]})
+                if r["contact"] and r["contact"].get("phone") and not twin["contact"].get("phone"):
+                    twin["contact"] = r["contact"]  # the other site says whom to call
                 continue
             if r["dkey"] and not twin:
                 by_key[r["dkey"]] = r

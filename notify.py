@@ -24,6 +24,11 @@ def line(l):
     return " · ".join(b for b in bits if b)
 
 
+def call(l):
+    phone = (l.get("contact") or {}).get("phone")
+    return f" · Tel. {phone}" if phone else ""
+
+
 def desktop(title, body, url):
     q = {'"': "&quot;"}
     xml = (f'<toast activationType="protocol" launch="{escape(url, q)}"><visual><binding template="ToastGeneric">'
@@ -47,7 +52,7 @@ def send(conf, hits, names):
     if len(hits) > 3:
         msgs = [(f"{len(hits)} new homes", "\n".join(f"{l['title']}, {l['city']}: {line(l)}" for l in hits[:5]), None)]
     else:
-        msgs = [(f"{l['title']}, {l['city']}", f"{line(l)} · {names.get(l['source'], l['source'])}", l["url"]) for l in hits]
+        msgs = [(f"{l['title']}, {l['city']}", f"{line(l)} · {names.get(l['source'], l['source'])}{call(l)}", l["url"]) for l in hits]
     errors = []
     for title, body, url in msgs:
         if conf["desktop"]:

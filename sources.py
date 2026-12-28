@@ -91,6 +91,17 @@ class Source:
     pages, deep = 1, 1  # pages in a normal scan / in the first (and periodic) deep scan
     redeep = False     # repeat the deep scan every few hours (list is not newest first)
     slugs = {}
+    how = ""           # how this site wants people to respond, shown with each home
+
+    def contact_url(self, key, url):
+        """Page that openly lists a phone number or email for this home, if the site has one."""
+        return None
+
+    def parse_contact(self, body):
+        return {}
+
+    def reply_url(self, key, url):
+        return url
 
     def slug(self, city):
         c = norm_city(city)
@@ -109,6 +120,7 @@ class Source:
 
 class Kamernet(Source):
     id, name, home, paid = "kamernet", "Kamernet", "https://kamernet.nl", True
+    how = "Message the landlord through Kamernet"
     pages, deep = 1, 3
 
     def urls(self, city, pages):
@@ -141,6 +153,7 @@ class Kamernet(Source):
 class KamerNL(Source):
     id, name, home, paid = "kamernl", "Kamer.nl", "https://www.kamer.nl", True  # robots.txt allows page 1 only; it is newest first
     kinds = ("kamer", "studio", "appartement")
+    how = "Respond through Kamer.nl"
 
     def urls(self, city, pages):
         return [f"{self.home}/huren/{k}-{self.slug(city)}/" + (f"?page={p}" if p > 1 else "")
@@ -168,6 +181,7 @@ class KamerNL(Source):
 
 class Huurportaal(Source):
     id, name, home, paid = "huurportaal", "Huurportaal", "https://huurportaal.nl", True
+    how = "Respond through Huurportaal"
     pages, deep = 1, 2
     slugs = {"den bosch": "s-hertogenbosch"}
 
@@ -205,6 +219,16 @@ class Huurportaal(Source):
 
 class Wonen123(Source):
     id, name, home = "123wonen", "123Wonen", "https://www.123wonen.nl"
+    how = "Request a viewing on the home's page"
+
+    def contact_url(self, key, url):
+        return url
+
+    def parse_contact(self, body):
+        m = re.search(r"\| (123Wonen [^|]+) \| [^|]+ \| [^|]+ \| T \| (\+?\d[\d\s()-]{7,}\d)(?: \| E \| ([\w.+-]+@[\w.-]+\w))?",
+                      text(tree(body)))
+        return dict(name=m[1], phone=m[2], email=m[3]) if m else {}
+
     slugs = {"den bosch": "s-hertogenbosch"}
 
     def urls(self, city, pages):
@@ -231,6 +255,17 @@ class Wonen123(Source):
 
 class NederWoon(Source):
     id, name, home = "nederwoon", "NederWoon", "https://www.nederwoon.nl"
+    how = "Plan a viewing online (needs a NederWoon account)"
+
+    def contact_url(self, key, url):
+        return f"{self.home}/vestigingen-and-contact"  # one office for all homes; its email is hidden from bots, so left out
+
+    def parse_contact(self, body):
+        m = re.search(r"\| (?:NederWoon )?Verhuurmakelaars \| [^|]+ \| \d{4} ?[A-Z]{2} [^|]+ \| Telefoon (\d[\d\s-]{7,}\d)", text(tree(body)))
+        return dict(name="NederWoon Verhuurmakelaars", phone=m[1]) if m else {}
+
+    def reply_url(self, key, url):
+        return f"{self.home}/sighting?id={key}"
 
     def urls(self, city, pages):
         return [f"{self.home}/search?city={quote_plus(norm_city(city).title())}"]
@@ -258,6 +293,18 @@ class NederWoon(Source):
 class IkWilHuren(Source):
     id, name, home = "ikwilhuren", "ikwilhuren.nu (MVGM)", "https://ikwilhuren.nu"
     national, pages, deep = True, 3, 15
+    how = "Press Ik heb belangstelling on the home's page"
+
+    def contact_url(self, key, url):
+        return url
+
+    def parse_contact(self, body):
+        t = tree(body)
+        m = re.search(r"\| Verhuurkantoor \| ([^|]+) \| [^|]+ \| [^|]+ \| (\+?\d[\d\s()-]{7,}\d)", text(t))
+        if m:
+            return dict(name=m[1], phone=m[2])
+        general = re.search(r"wa\.me/31(\d{2})(\d{3})(\d{4})", one(t, '//a[contains(@href,"wa.me/31")]/@href') or "")
+        return dict(name="MVGM, general number, also WhatsApp", phone="+31 {} {} {}".format(*general.groups())) if general else {}
 
     def urls(self, city, pages):
         return [f"{self.home}/aanbod/?sort=aanbodDESC" + (f"&page={p}" if p > 1 else "") for p in range(1, pages + 1)]
@@ -286,6 +333,7 @@ class IkWilHuren(Source):
 class VBT(Source):
     id, name, home = "vbt", "VB&T", "https://vbtverhuurmakelaars.nl"
     national, pages, deep, redeep = True, 2, 10, True
+    how = "Use the form (reageer) on the home's page"
 
     def urls(self, city, pages):
         return [f"{self.home}/woningen/{p}" for p in range(1, pages + 1)]
@@ -313,6 +361,7 @@ class VBT(Source):
 class Codomo(Source):
     id, name, home = "codomo", "Codomo (Holland2Stay)", "https://codomo.eu"
     national, pages, deep, redeep = True, 2, 12, True
+    how = "Press Show interest on the home's page"
 
     def urls(self, city, pages):
         return [f"{self.home}/homes/nl/en" + (f"?page={p}" if p > 1 else "") for p in range(1, pages + 1)]

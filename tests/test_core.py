@@ -5,9 +5,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 import app
+import notify
 import web
 from core import Core, clean_search, matches
-from sources import Huurportaal, IkWilHuren, Source, area, euros, interior, kind, norm_city
+from sources import Huurportaal, IkWilHuren, Source, Wonen123, area, euros, interior, kind, norm_city
 
 
 def L(key, **kw):
@@ -126,6 +127,57 @@ class Scan(unittest.TestCase):
             self.core.mark("a:1", "nope", "")
 
 
+class Contacts(unittest.TestCase):
+    def setUp(self):
+        class Agency(Fake):
+            how = "Call us"
+
+            def contact_url(self, key, url):
+                return url + "/contact"
+
+            def parse_contact(self, body):
+                return {"phone": "030 - 123 45 67", "email": None}
+        self.a, self.b, self.client, self.notes = Agency("a"), Fake("b"), Client(), Notes()
+        self.seen, real = [], self.client.get
+        self.client.get = lambda url: (self.seen.append(url), real(url))[1]
+        self.core = Core(":memory:", self.client, [self.a, self.b], self.notes)
+        self.core.save_searches([{"cities": ["Utrecht"]}])
+
+    def pages(self):
+        return [u for u in self.seen if u.endswith("/contact")]
+
+    def test_looked_up_once_and_used_for_the_same_home_elsewhere(self):
+        self.b.items = [L("1", title="Kade 1")]
+        self.a.items = [L("1", title="Kade 1")]
+        self.core.scan()
+        self.core.fill_contacts(self.core.state()["listings"], lambda: True)
+        self.assertEqual(self.pages(), [])
+        rows = [dict(r) for r in self.core.db.execute("select * from listings")]
+        for _ in range(2):
+            self.core.fill_contacts(rows)
+        self.assertEqual(self.pages(), ["https://x.nl/1/contact"])
+        self.assertEqual(self.core.state()["listings"][0]["contact"]["phone"], "030 - 123 45 67")
+
+    def test_alert_says_whom_to_call(self):
+        self.core.scan()
+        self.a.items, sent = [L("5")], []
+        self.notes.send = lambda conf, hits, names: sent.extend(notify.call(h) for h in hits)
+        self.core.scan()
+        self.assertEqual(sent, [" · Tel. 030 - 123 45 67"])
+
+    def test_no_lookups_for_a_site_that_is_off_or_says_no(self):
+        self.a.items = [L("1"), L("2")]
+        self.core.scan()
+        self.core.save_settings({"disabled": ["a"]})
+        self.core.fill_contacts(self.core.state()["listings"])
+        self.assertEqual(self.pages(), [])
+        self.core.save_settings({"disabled": []})
+        self.client.error = web.Blocked("site answered 403")
+        for _ in range(2):
+            self.core.fill_contacts(self.core.state()["listings"])
+        self.assertEqual(len(self.pages()), 1)
+
+
 class Rules(unittest.TestCase):
     def test_match(self):
         base = dict(L("1"), interior=None)
@@ -190,6 +242,16 @@ class Rules(unittest.TestCase):
             self.assertEqual((new / "homes.db").read_text(), "mine")
             app.prepare_data(Path(d) / "empty" / "NLHouseFinder")
             self.assertTrue((Path(d) / "empty" / "NLHouseFinder").is_dir())
+
+    def test_contact_details(self):
+        office = "<p>Verhuurkantoor</p><p>MVGM Delft</p><p>Kade 1</p><p>2600AA Delft</p><a href='tel:1'>+31 88 43 24 780</a>"
+        general = "<main><a href='https://wa.me/31884324700'>chat</a><p>x</p>%s</main>"
+        self.assertEqual(IkWilHuren().parse_contact((general % office).encode()), {"name": "MVGM Delft", "phone": "+31 88 43 24 780"})
+        self.assertEqual(IkWilHuren().parse_contact((general % "").encode())["phone"], "+31 88 432 4700")
+        page = "<p>x</p><p>123Wonen Utrecht</p><p>Kade 1</p><p>3581 HD Utrecht</p><b>T</b> 030 - 760 33 94 <b>E</b> utrecht@123wonen.nl<p>y</p>"
+        self.assertEqual(Wonen123().parse_contact(page.encode()),
+                         {"name": "123Wonen Utrecht", "phone": "030 - 760 33 94", "email": "utrecht@123wonen.nl"})
+        self.assertEqual(Wonen123().parse_contact(b"<p>nothing here</p>"), {})
 
     def test_robots(self):
         r = web.parse_robots("User-agent: Bad\nDisallow: /\n\nUser-agent: *\nDisallow: *sort=*\nDisallow: /x/\nAllow: /x/ok$\n")

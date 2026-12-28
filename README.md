@@ -36,6 +36,7 @@ You **don't** get alerts for the homes in that first list. After that, you get o
 
 - **Letter:** write your reply once and replace everything in [brackets] with your own details. **Copy letter** then fills in the address and rent for each home.
 - **No status:** use this menu to mark a home as interested, responded or viewing. It moves to its own tab, where you can add a note.
+- **Contact:** each home shows how to respond, and the phone number or email address if the site lists one openly. Phone numbers appear gradually after a check. If your letter is finished, clicking an email address opens an email with it already filled in. Kamernet, Kamer.nl and Huurportaal only let you respond through their own site.
 - **Show or hide a site:** untick a site in the list on the left to hide its homes and alerts, for example Kamer.nl if you see too many rooms. Tick it to bring them back. Homes you marked stay in their own tabs.
 - **Too many rooms?** Click **Edit** on your search and tick only the types you want, such as studio or apartment.
 - **Hide paid sites:** hides homes from sites where replying may need a paid account.

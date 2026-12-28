@@ -43,9 +43,13 @@ async function load(force) {
     return;
   }
   status();
-  const { now, next_scan, scanning, ...rest } = S;
+  const { now, next_scan, scanning, ...rest } = { ...S, listings: S.listings.map(({ contact, ...l }) => l) };
   const sig = JSON.stringify(rest);
   if (force || (sig !== lastDraw && !document.activeElement?.matches("#list input, #list select"))) { lastDraw = sig; draw(); }
+  else for (const l of S.listings) {  // contact details arrive one by one: update just that line
+    const el = $("contact-" + l.id);
+    if (el && el.dataset.v !== JSON.stringify(l.contact)) el.replaceWith(contact(l));
+  }
 }
 function status() {
   const active = S.searches.some((s) => s.active);
@@ -136,13 +140,32 @@ function item(l) {
         h("div", { class: "price" }, l.price ? money(l.price) : "Rent not stated", l.price_note && h("small", {}, l.price_note))),
       h("p", { class: "facts" }, facts.filter(Boolean).join(" · ")),
       h("p", { class: "meta" }, `${s.name}, ${seen}` + (s.paid ? ". Replying may need a paid account" : ""), ...l.also.flatMap((a) => [". Also on ", link(a.url, {}, src(a.source).name)])),
+      contact(l),
       h("div", { class: "do" }, link(l.url, { class: "btn primary" }, "Open"), h("button", { onclick: () => copyLetter(l, s.name) }, "Copy letter"),
         h("select", { "aria-label": "Status", onchange: (e) => save(e.target.value, l.note || "") }, ...Object.entries(TABS).map(([k, v]) => { const o = h("option", { value: k }, k ? v : "No status"); o.selected = k === (l.stage || ""); return o; })),
         l.stage ? h("input", { value: l.note || "", placeholder: "Note, saved when you leave the field", "aria-label": "Note", maxlength: 2000, onchange: (e) => save(l.stage, e.target.value) }) : h("button", { onclick: () => save("hidden", "") }, "Hide"))));
 }
-async function copyLetter(l, site) {
+function letterFor(l, site) {
   const v = { adres: l.title, plaats: l.city, prijs: l.price ? money(l.price) : "de gevraagde huur", site };
-  const out = S.settings.letter.replace(/\{(adres|plaats|prijs|site)\}/g, (_, k) => v[k]);
+  return S.settings.letter.replace(/\{(adres|plaats|prijs|site)\}/g, (_, k) => v[k]);
+}
+function contact(l) {
+  const c = l.contact || {}, site = S.sources.find((s) => s.id === l.source)?.name || "";
+  const kids = [];
+  if (c.phone) kids.push(h("a", { href: "tel:" + c.phone.replace(/[^+\d]/g, "") }, c.phone));
+  if (c.email) {
+    const letter = letterFor(l, site), ready = !/\[[^\]]+\]/.test(letter);  // only a finished letter goes in the mail
+    const mail = `mailto:${encodeURIComponent(c.email).replace("%40", "@")}?subject=${encodeURIComponent(`Interesse in ${l.title}, ${l.city}`)}`;
+    const full = `${mail}&body=${encodeURIComponent(letter.replace(/\r?\n/g, "\r\n"))}`;
+    kids.push(h("a", { href: ready && full.length < 2000 ? full : mail }, c.email));  // some mail apps fail on longer links
+  }
+  const line = kids.flatMap((k, i) => (i ? [" · ", k] : [k]));
+  if (line.length && c.name) line.push(` (${c.name})`);
+  return h("p", { class: "contact", id: "contact-" + l.id, "data-v": JSON.stringify(l.contact) }, h("b", {}, "Contact "), ...line,
+    c.how && [line.length ? h("br") : null, link(c.reply || l.url, {}, c.how)]);
+}
+async function copyLetter(l, site) {
+  const out = letterFor(l, site);
   try { await navigator.clipboard.writeText(out); } catch { return toast("The browser did not allow copying."); }
   toast(/\[[^\]]+\]/.test(out) ? "Copied, but it still has [brackets]. Fill those in under Letter." : "Letter copied");
 }
