@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NLHouseFinder</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M4 30V14h4v-4h4V6h8v4h4v4h4v16z' fill='%231d5c4d'/%3E%3Cpath d='M13 30v-9h6v9z' fill='%23f2a33a'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <h1>NLHouseFinder</h1>
+  <p id="scan" role="status"></p>
+  <button id="scanNow">Check now</button>
+  <button id="openLetter">Letter</button>
+  <button id="openSettings">Alerts</button>
+</header>
+<p id="banner" role="alert" hidden></p>
+<div class="cols">
+  <aside>
+    <section><div class="head"><h2>Searches</h2><button id="addSearch" class="small">Add</button></div><div id="searches"></div></section>
+    <section><h2>Sites</h2><p class="hint">Untick a site to hide its homes and alerts.</p><ul id="sources"></ul></section>
+    <section id="manual" hidden><h2>Not covered</h2>
+      <p class="hint">These sites refuse automated visits. Open your search there and switch on their own email alert.</p><div id="manualLinks"></div></section>
+  </aside>
+  <main>
+    <div class="bar"><nav id="tabs" aria-label="Listings"></nav>
+      <label>Sort <select id="sort"><option value="new">Newest first</option><option value="price">Lowest rent</option><option value="area">Largest</option></select></label>
+      <label class="check"><input type="checkbox" id="free"> Hide paid sites</label></div>
+    <div id="list"></div>
+  </main>
+</div>
+
+<dialog id="searchDlg"><form method="dialog" id="searchForm">
+  <h2>Search</h2>
+  <label>Name <input name="name" maxlength="60" placeholder="Optional"></label>
+  <label>Cities, separated by commas <input name="cities" required placeholder="Utrecht, Zeist"></label>
+  <div class="pair"><label>Rent from (€) <input name="min_price" type="number" min="0" max="20000"></label>
+    <label>Rent up to (€) <input name="max_price" type="number" min="0" max="20000"></label></div>
+  <div class="pair"><label>Size from (m²) <input name="min_area" type="number" min="0" max="1000"></label>
+    <label>Bedrooms from <input name="min_bedrooms" type="number" min="0" max="10"></label></div>
+  <fieldset><legend>Type (none ticked means any)</legend><div id="kinds" class="checks"></div></fieldset>
+  <fieldset><legend>Interior (none ticked means any)</legend><div id="interiors" class="checks"></div></fieldset>
+  <label class="check"><input type="checkbox" name="unknown"> Also show homes where the site leaves out one of these details</label>
+  <p class="error" role="alert"></p>
+  <div class="actions"><button type="button" id="delSearch" class="danger">Delete</button><span></span><button type="button" data-close>Cancel</button><button class="primary">Save search</button></div>
+</form></dialog>
+
+<dialog id="setDlg"><form method="dialog" id="setForm">
+  <h2>Alerts</h2>
+  <label>Check every (minutes, at least 5) <input name="interval" type="number" min="5" max="240" required></label>
+  <label class="check"><input type="checkbox" name="desktop"> Windows notification on this computer</label>
+  <label class="check"><input type="checkbox" name="ntfy"> Push to my phone with the free ntfy app</label>
+  <label>Phone topic <input name="ntfy_topic" maxlength="64" autocomplete="off" spellcheck="false"></label>
+  <p class="hint">Install ntfy on your phone and subscribe to this exact topic. Address, rent and link of each new match go through the public server ntfy.sh. Anyone who knows the topic can read them, so keep it hard to guess.</p>
+  <fieldset><legend>Sites to check</legend><div id="srcChecks" class="checks"></div></fieldset>
+  <p class="error" role="alert"></p>
+  <div class="actions"><button type="button" id="testAlert">Save and send a test</button><span></span><button type="button" data-close>Cancel</button><button class="primary">Save</button></div>
+</form></dialog>
+
+<dialog id="letterDlg"><form method="dialog" id="letterForm">
+  <h2>Response letter</h2>
+  <p class="hint">Replace everything in [brackets] once. {adres}, {plaats}, {prijs} and {site} are filled in for each home when you press Copy letter.</p>
+  <label>Letter <textarea name="letter" rows="17" maxlength="8000"></textarea></label>
+  <p class="error" role="alert"></p>
+  <div class="actions"><span></span><button type="button" data-close>Cancel</button><button class="primary">Save letter</button></div>
+</form></dialog>
+<div id="toast" role="status"></div>
+<script src="/app.js"></script>
+</body>
+</html>

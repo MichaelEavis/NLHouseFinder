@@ -1,0 +1,203 @@
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent.parent))
+import app
+import web
+from core import Core, clean_search, matches
+from sources import Huurportaal, IkWilHuren, Source, area, euros, interior, kind, norm_city
+
+
+def L(key, **kw):
+    return dict(dict(key=key, url=f"https://x.nl/{key}", title=f"Kerkstraat {key}", city="Utrecht", price=1000, area=50,
+                     kind="apartment", bedrooms=1), **kw)
+
+
+class Fake(Source):
+    id, name = "fake", "Fake"
+
+    def __init__(self, id="fake", national=False):
+        self.id, self.items, self.national = id, [], national
+
+    def urls(self, city, pages):
+        return ["https://x.nl/a"]
+
+    def parse(self, body, url):
+        return [dict(i) for i in self.items]
+
+
+class Client:
+    error = None
+
+    def get(self, url):
+        if self.error:
+            raise self.error
+        return b"", url
+
+
+class Notes:
+    def __init__(self):
+        self.sent = []
+
+    def send(self, conf, hits, names):
+        self.sent.append([h["id"] for h in hits])
+
+
+class Scan(unittest.TestCase):
+    def setUp(self):
+        self.a, self.b, self.client, self.notes = Fake("a"), Fake("b"), Client(), Notes()
+        self.core = Core(":memory:", self.client, [self.a, self.b], self.notes)
+        self.core.save_searches([{"cities": ["Utrecht"], "max_price": 1200}])
+
+    def test_first_scan_is_silent_then_only_new_matches_alert(self):
+        self.a.items = [L("1")]
+        self.core.scan()
+        self.assertEqual(self.notes.sent, [])
+        self.assertEqual(len(self.core.state()["listings"]), 1)
+        self.a.items += [L("2"), L("3", price=2000), L("4", city="Zeist"), L("5", posted_days=20)]
+        self.core.scan()
+        self.core.scan()
+        self.assertEqual(self.notes.sent, [["a:2"]])
+
+    def test_old_numbers_surfacing_later_do_not_alert(self):
+        self.a.items = [L("10", seq=10)]
+        self.core.scan()
+        self.a.items = [L("9", seq=9), L("11", seq=11)]
+        self.core.scan()
+        self.assertEqual(self.notes.sent, [["a:11"]])
+
+    def test_same_home_on_two_sites_alerts_once(self):
+        self.core.scan()
+        self.a.items, self.b.items = [L("7")], [L("7")]
+        self.core.scan()
+        self.assertEqual(sum(map(len, self.notes.sent)), 1)
+        rows = self.core.state()["listings"]
+        self.assertEqual((len(rows), len(rows[0]["also"])), (1, 1))
+
+    def test_hidden_site_is_checked_but_neither_shown_nor_announced(self):
+        self.core.save_settings({"hidden": ["a", "unknown"]})
+        self.core.scan()
+        self.a.items = [L("1"), L("2")]
+        self.core.scan()
+        self.assertEqual((self.notes.sent, self.core.state()["listings"]), ([], []))
+        self.assertEqual(self.core.state()["sources"][0]["known"], 2)
+        self.b.items = [L("2")]  # the same home on a visible site is still news
+        self.core.scan()
+        self.assertEqual(self.notes.sent, [["b:2"]])
+        self.assertEqual([(l["id"], l["also"]) for l in self.core.state()["listings"]], [("b:2", [])])
+        self.core.mark("a:1", "interested", "")
+        self.assertEqual(len(self.core.state()["listings"]), 2)
+        self.core.save_settings({"interval": 15})
+        self.assertEqual(self.core.settings["hidden"], ["a"])
+        self.core.save_settings({"hidden": []})
+        self.assertEqual({l["title"] for l in self.core.state()["listings"]}, {"Kerkstraat 1", "Kerkstraat 2"})
+
+    def test_blocked_site_pauses_and_reports(self):
+        self.client.error = web.Blocked("site answered 403")
+        self.core.scan()
+        st = self.core.status["a"]
+        self.assertIn("403", st["error"])
+        self.client.error = None
+        self.a.items = [L("1")]
+        self.core.scan()
+        self.assertEqual(self.core.state()["listings"], [])
+
+    def test_empty_national_list_is_an_error_not_silence(self):
+        self.a.national = True
+        self.core.scan()
+        self.assertIn("layout", self.core.status["a"]["error"])
+
+    def test_count_stays_when_a_home_leaves_the_first_pages(self):
+        self.a.items = [L("1"), L("2")]
+        self.core.scan()
+        self.a.items = [L("2")]
+        self.core.scan()
+        self.assertEqual(self.core.state()["sources"][0]["known"], 2)
+
+    def test_marks_survive_and_validate(self):
+        self.a.items = [L("1")]
+        self.core.scan()
+        self.core.mark("a:1", "responded", "belde")
+        self.core.save_searches([{"cities": ["Breda"]}])
+        self.assertEqual(self.core.state()["listings"][0]["note"], "belde")
+        with self.assertRaises(ValueError):
+            self.core.mark("a:1", "nope", "")
+
+
+class Rules(unittest.TestCase):
+    def test_match(self):
+        base = dict(L("1"), interior=None)
+        s = lambda **k: clean_search({"cities": ["'s-Hertogenbosch"], **k}, 0)
+        den = dict(base, city="Den Bosch")
+        self.assertTrue(matches(den, s()))
+        self.assertFalse(matches(base, s()))
+        self.assertTrue(matches(den, s(interiors=["furnished"])))
+        self.assertFalse(matches(den, s(interiors=["furnished"], unknown=False)))
+        self.assertFalse(matches(den, s(min_bedrooms=2)))
+        self.assertFalse(matches(dict(den, kind="room", bedrooms=None), s(min_bedrooms=1)))
+        self.assertFalse(matches(den, s(kinds=["house"])))
+        with self.assertRaises(ValueError):
+            clean_search({"cities": []}, 0)
+
+    def test_text(self):
+        for t, v in {"€ 1.515,- /mnd": 1515, "€ 1.166,00": 1166, "€660 / maand": 660, "€1.250": 1250, "€ 2.600,-p/mnd": 2600,
+                     "€1,048": 1048, "op aanvraag": None}.items():
+            self.assertEqual(euros(t), v, t)
+        self.assertEqual(area("18.9 m²"), 18)
+        self.assertEqual((kind("Parkeerplaats"), kind("Woonhuis"), kind("Kamer")), ("skip", "house", "room"))
+        self.assertEqual((interior("ongemeubileerd"), interior("Gestoffeerd"), interior("Furnished")), ("shell", "upholstered", "furnished"))
+        self.assertEqual(norm_city("'s-Gravenhage"), "den haag")
+
+    def test_ikwilhuren_photo_comes_from_the_working_server(self):
+        page = """<div class="card"><div><img srcset="/media/6/ab/394x262/thumb.jpg 420w, /media/6/ab/576x383/thumb.jpg 576w"
+            src="//b.static.nbo.nl/media/6/ab/768x510/thumb.jpg"></div><div class="card-body"><a href="/object/utrecht-ab12/">
+            Appartement Kade 1</a><span>1031KH Utrecht</span><span>€ 1.733,- /mnd</span></div></div>"""
+        self.assertEqual(IkWilHuren().parse(page.encode(), "")[0]["image"], "https://ikwilhuren.nu/media/6/ab/576x383/thumb.jpg")
+
+    def test_huurportaal_stock_photo_is_not_shown_as_the_home(self):
+        page = """<div class="flex w-full"><a href="/listings/x-ab1"><img src="https://img2.rentola.com/k=/0x240/%s"></a>
+            <div class="p-2"><a href="/listings/x-ab1"></a><p class="line-clamp-2">appartement van 45 m²</p>
+            <p class="truncate">Kade 1, 3581 KN Utrecht, Nederland</p><p>€660 / maand</p></div></div>"""
+        for name, shown in (("property-fallback-images%2F5.jpg", False), ("real.jpg", True)):
+            self.assertEqual(bool(Huurportaal().parse((page % name).encode(), "")[0]["image"]), shown)
+
+    def test_saved_dead_photo_links_are_repaired(self):
+        with tempfile.TemporaryDirectory() as d:
+            for old in (True, False):
+                core = Core(Path(d) / "t.db", Client(), [], Notes())
+                if old:
+                    with core.db:
+                        core.db.execute("insert into listings(id,source,image) values('a','ikwilhuren',"
+                                        "'https://b.static.nbo.nl/media/6/ab/768x510/thumb.jpg')")
+                else:
+                    self.assertEqual(core.db.execute("select image from listings").fetchone()[0],
+                                     "https://ikwilhuren.nu/media/6/ab/576x383/thumb.jpg")
+                core.db.close()
+
+    def test_rename_keeps_saved_data(self):
+        with tempfile.TemporaryDirectory() as d:
+            old, new = Path(d) / "OldHouseFinder", Path(d) / "NLHouseFinder"
+            old.mkdir()
+            (old / "homes.db").write_text("mine")
+            app.prepare_data(new)
+            app.prepare_data(new)
+            self.assertEqual(((new / "homes.db").read_text(), old.exists()), ("mine", False))
+            old.mkdir()
+            (old / "homes.db").write_text("other")
+            app.prepare_data(new)
+            self.assertEqual((new / "homes.db").read_text(), "mine")
+            app.prepare_data(Path(d) / "empty" / "NLHouseFinder")
+            self.assertTrue((Path(d) / "empty" / "NLHouseFinder").is_dir())
+
+    def test_robots(self):
+        r = web.parse_robots("User-agent: Bad\nDisallow: /\n\nUser-agent: *\nDisallow: *sort=*\nDisallow: /x/\nAllow: /x/ok$\n")
+        self.assertTrue(web.allowed(r, "/huren/?page=2"))
+        self.assertFalse(web.allowed(r, "/huren/?sort=1"))
+        self.assertFalse(web.allowed(r, "/x/okay"))
+        self.assertTrue(web.allowed(r, "/x/ok"))
+
+
+if __name__ == "__main__":
+    unittest.main()
