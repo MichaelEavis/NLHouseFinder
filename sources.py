@@ -63,6 +63,9 @@ def tree(body):
     return html.fromstring(body, parser=html.HTMLParser(encoding="utf-8"))
 
 
+NO_ADDRESS = "Address not given"  # shown in the chosen language
+
+
 def text(el):
     """Readable text with ' | ' between elements."""
     if el is None:
@@ -142,7 +145,7 @@ class Kamernet(Source):
             if not href:
                 continue
             out.append(dict(key=str(x["listingId"]), seq=x["listingId"], url=self.home + href,
-                title=x["street"] or "Address not given", city=x["city"], price=x.get("totalRentalPrice"),
+                title=x["street"] or NO_ADDRESS, city=x["city"], price=x.get("totalRentalPrice"),
                 price_note="incl. utilities" if x.get("utilitiesIncluded") else "excl. utilities",
                 area=x.get("surfaceArea"), kind=kind(typ), interior=interior(card),
                 available=(x.get("availabilityStartDate") or "")[:10] or None,
@@ -211,7 +214,7 @@ class Huurportaal(Source):
                                       1 if unit.startswith("dag") else 0)
             img = one(box, ".//img/@src") or ""  # a stock photo is not this home, so leave it out
             out.append(dict(key=a.get("href").rsplit("-", 1)[-1], url=self.home + a.get("href"),
-                title=parts[0] if len(parts) > 1 else head, city=city, price=euros(t), area=area(head),
+                title=parts[0] if len(parts) > 1 else NO_ADDRESS, city=city, price=euros(t), area=area(head),
                 kind=kind(re.sub(r"\d+-slaapkamer", "", head)), bedrooms=num(r"(\d+)-slaapkamer", head),
                 posted_days=days, image=None if "property-fallback-images" in img else img))
         return out
@@ -293,7 +296,7 @@ class NederWoon(Source):
 class IkWilHuren(Source):
     id, name, home = "ikwilhuren", "ikwilhuren.nu (MVGM)", "https://ikwilhuren.nu"
     national, pages, deep = True, 3, 15
-    how = "Press Ik heb belangstelling on the home's page"
+    how = "Register your interest on the home's page"
 
     def contact_url(self, key, url):
         return url
@@ -333,7 +336,7 @@ class IkWilHuren(Source):
 class VBT(Source):
     id, name, home = "vbt", "VB&T", "https://vbtverhuurmakelaars.nl"
     national, pages, deep, redeep = True, 2, 10, True
-    how = "Use the form (reageer) on the home's page"
+    how = "Use the reply form on the home's page"
 
     def urls(self, city, pages):
         return [f"{self.home}/woningen/{p}" for p in range(1, pages + 1)]

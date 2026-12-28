@@ -1,13 +1,14 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const KINDS = { room: "Room", studio: "Studio", apartment: "Apartment", house: "House" };
-const INTERIORS = { shell: "Unfurnished shell", upholstered: "With flooring (gestoffeerd)", furnished: "Furnished" };
+const INTERIORS = { shell: "Unfurnished shell", upholstered: "With flooring", furnished: "Furnished" };
 const TABS = { "": "Matches", interested: "Interested", responded: "Responded", viewing: "Viewing", hidden: "Hidden" };
 const MONTHS = ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];
+const NO_ADDRESS = "Address not given";
 let S = null, NL = {}, tab = "", limit = 60, editing = null, lastDraw = "";
 
 // Text is written in English here and in index.html. nl.json has the Dutch, and {0} marks a value.
-const T = (text, ...v) => ((S?.settings.lang === "nl" && NL[text]) || text).replace(/\{(\d)\}/g, (_, i) => v[i]);
+const T = (text, ...v) => ((dutch() && NL[text]) || text).replace(/\{(\d)\}/g, (_, i) => v[i]);
 // Messages from the app itself: translate each part, numbers aside. Technical parts stay as they are.
 const TM = (msg) => (msg || "").replace(/ValueError: /g, "").split(/(: )/).map((p) => {
   const whole = (t) => { const n = []; const key = t.replace(/\d+/g, (d) => `{${n.push(d) - 1}}`); return [key, n]; };
@@ -43,7 +44,9 @@ function h(tag, props = {}, ...kids) {
   return el;
 }
 const link = (url, props, ...kids) => h("a", { href: url.startsWith("https://") ? url : "#", target: "_blank", rel: "noopener noreferrer", ...props }, ...kids);
-const money = (n) => "€" + n.toLocaleString("nl-NL");
+const dutch = () => S?.settings.lang === "nl";
+const money = (n) => "€" + n.toLocaleString(dutch() ? "nl-NL" : "en-GB");
+const day = (d) => dutch() ? d.toLocaleDateString("nl-NL") : d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 function ago(t) {
   const m = Math.max(0, Math.round((S.now - t) / 60));
   if (m < 1) return T("just now");
@@ -53,10 +56,12 @@ function ago(t) {
 // Sites write dates in their own way ("Per direct", "Jan 9, 2027", "9 januari 2027"): show them all alike.
 function available(v) {
   if (/^(per direct|direct|immediately|now)$/i.test(v)) return T("available immediately");
+  if (/overleg/i.test(v)) return T("available by arrangement");
   const t = v.replace(/^(vanaf|from) /i, ""), month = (w) => MONTHS.indexOf({ mar: "mrt", maa: "mrt", may: "mei", oct: "okt" }[w.slice(0, 3).toLowerCase()] || w.slice(0, 3).toLowerCase());
-  const nl = /^(\d{1,2}) ([a-z]+)\.? (\d{4})$/i.exec(t), en = /^([a-z]+)\.? (\d{1,2}), (\d{4})$/i.exec(t), iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(t);
-  const d = nl ? [nl[3], month(nl[2]), nl[1]] : en ? [en[3], month(en[1]), en[2]] : iso ? [iso[1], iso[2] - 1, iso[3]] : null;
-  return T("available {0}", d && d[1] >= 0 ? new Date(...d).toLocaleDateString("nl-NL") : t.toLowerCase());
+  const nl = /^(\d{1,2}) ([a-z]+)\.? (\d{4})$/i.exec(t), en = /^([a-z]+)\.? (\d{1,2}), (\d{4})$/i.exec(t), dmy = /^(\d{1,2})-(\d{1,2})-(\d{4})$/.exec(t), iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(t);
+  const d = nl ? [nl[3], month(nl[2]), nl[1]] : en ? [en[3], month(en[1]), en[2]] : iso ? [iso[1], iso[2] - 1, iso[3]] : dmy ? [dmy[3], dmy[2] - 1, dmy[1]] : null;
+  if (d && d[1] >= 0) return T("available {0}", day(new Date(...d)));
+  return dutch() ? T("available {0}", t.toLowerCase()) : T("available date on the home's page");  // the site's own Dutch words
 }
 function toast(msg) {
   $("toast").textContent = msg; $("toast").classList.add("on");
@@ -171,7 +176,7 @@ function item(l) {
   return h("article", { class: "item" },
     h("div", { class: "pic" }, T("No photo"), l.image && photo(l.image)),
     h("div", { class: "body" },
-      h("div", { class: "top" }, h("h3", {}, link(l.url, {}, `${l.title}, ${l.city}`), isNew && h("span", { class: "tag" }, T("New"))),
+      h("div", { class: "top" }, h("h3", {}, link(l.url, {}, `${l.title === NO_ADDRESS ? T("Address not given") : l.title}, ${l.city}`), isNew && h("span", { class: "tag" }, T("New"))),
         h("div", { class: "price" }, l.price ? money(l.price) : T("Rent not stated"), l.price_note && h("small", {}, TM(l.price_note)))),
       h("p", { class: "facts" }, facts.filter(Boolean).join(" · ")),
       h("p", { class: "meta" }, `${s.name}, ${seen}` + (s.paid ? ". " + T("Replying may need a paid account") : ""), ...l.also.flatMap((a) => [`. ${T("Also on")} `, link(a.url, {}, src(a.source).name)])),
@@ -180,9 +185,11 @@ function item(l) {
         h("select", { "aria-label": T("Status"), onchange: (e) => save(e.target.value, l.note || "") }, ...Object.entries(TABS).map(([k, v]) => { const o = h("option", { value: k }, k ? T(v) : T("No status")); o.selected = k === (l.stage || ""); return o; })),
         l.stage ? h("input", { value: l.note || "", placeholder: T("Note, saved when you leave the field"), "aria-label": T("Note"), maxlength: 2000, onchange: (e) => save(l.stage, e.target.value) }) : h("button", { onclick: () => save("hidden", "") }, T("Hide")))));
 }
+const letterKey = () => dutch() ? "letter" : "letter_en";  // each language has its own letter
 function letterFor(l, site) {
-  const v = { adres: l.title, plaats: l.city, prijs: l.price ? money(l.price) : "de gevraagde huur", site };
-  return S.settings.letter.replace(/\{(adres|plaats|prijs|site)\}/g, (_, k) => v[k]);
+  const address = l.title === NO_ADDRESS ? "" : l.title, rent = l.price ? money(l.price) : T("the asking rent");
+  const v = { address, city: l.city, rent, site, adres: address, plaats: l.city, prijs: rent };
+  return S.settings[letterKey()].replace(address ? /$^/ : / \{(adres|address)\}/g, "").replace(/\{(\w+)\}/g, (all, k) => v[k] ?? all);
 }
 function contact(l) {
   const c = l.contact || {}, site = S.sources.find((s) => s.id === l.source)?.name || "";
@@ -190,12 +197,12 @@ function contact(l) {
   if (c.phone) kids.push(h("a", { href: "tel:" + c.phone.replace(/[^+\d]/g, "") }, c.phone));
   if (c.email) {
     const letter = letterFor(l, site), ready = !/\[[^\]]+\]/.test(letter);  // only a finished letter goes in the mail
-    const mail = `mailto:${encodeURIComponent(c.email).replace("%40", "@")}?subject=${encodeURIComponent(`Interesse in ${l.title}, ${l.city}`)}`;
+    const mail = `mailto:${encodeURIComponent(c.email).replace("%40", "@")}?subject=${encodeURIComponent(T("Interested in {0}", l.title === NO_ADDRESS ? l.city : `${l.title}, ${l.city}`))}`;
     const full = `${mail}&body=${encodeURIComponent(letter.replace(/\r?\n/g, "\r\n"))}`;
     kids.push(h("a", { href: ready && full.length < 2000 ? full : mail }, c.email));  // some mail apps fail on longer links
   }
   const line = kids.flatMap((k, i) => (i ? [" · ", k] : [k]));
-  if (line.length && c.name) line.push(` (${T(c.name)})`);
+  if (line.length && c.name) line.push(` (${T(c.name.replace(" Verhuurmakelaars", ""))})`);
   return h("p", { class: "contact", id: "contact-" + l.id, "data-v": JSON.stringify(l.contact) }, h("b", {}, T("Contact") + " "), ...line,
     c.how && [line.length ? h("br") : null, link(c.reply || l.url, {}, T(c.how))]);
 }
@@ -234,10 +241,10 @@ $("delSearch").onclick = async () => {
   if (!confirm(T('Delete the search "{0}"?', editing.name))) return;
   await saveSearches(S.searches.filter((x) => x.id !== editing.id)); $("searchDlg").close();
 };
-const saveSettings = (f) => post("settings", { interval: f.interval.value, desktop: f.desktop.checked, ntfy: f.ntfy.checked, ntfy_topic: f.ntfy_topic.value,
+const saveSettings = (f) => post("settings", { interval: f.interval.value || S.settings.interval, desktop: f.desktop.checked, ntfy: f.ntfy.checked, ntfy_topic: f.ntfy_topic.value,
   disabled: S.sources.map((s) => s.id).filter((id) => !picked($("srcChecks")).includes(id)) });
 onSave("setForm", "setDlg", saveSettings);
-onSave("letterForm", "letterDlg", (f) => post("settings", { letter: f.letter.value }));
+onSave("letterForm", "letterDlg", (f) => post("settings", { [letterKey()]: f.letter.value }));
 $("testAlert").onclick = async () => {
   const f = $("setForm").elements, err = $("setForm").querySelector(".error"); err.textContent = "";
   if (!f.desktop.checked && !f.ntfy.checked) { err.textContent = T("Tick at least one kind of alert first."); return; }
@@ -251,7 +258,7 @@ $("openSettings").onclick = () => {
   $("setForm").querySelector(".error").textContent = ""; $("setDlg").showModal();
 };
 $("lang").onchange = async (e) => { try { await post("settings", { lang: e.target.value }); } catch (x) { toast(x.message); } await load(true); };
-$("openLetter").onclick = () => { $("letterForm").elements.letter.value = S.settings.letter; $("letterDlg").showModal(); };
+$("openLetter").onclick = () => { $("letterForm").elements.letter.value = S.settings[letterKey()]; $("letterDlg").showModal(); };
 $("addSearch").onclick = () => editSearch(null);
 $("scanNow").onclick = async () => { try { await post("scan", {}); setTimeout(load, 400); } catch (e) { toast(e.message); } };
 $("sort").onchange = $("free").onchange = () => drawList();

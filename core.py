@@ -36,7 +36,21 @@ Met vriendelijke groet,
 [naam]
 [telefoonnummer]"""
 
-DEFAULTS = {"interval": 10, "desktop": True, "ntfy": False, "ntfy_topic": "", "letter": LETTER, "disabled": [],
+LETTER_EN = """Dear landlord,
+
+I was very interested to see your home {address} in {city} ({rent} per month) on {site}.
+
+I am [name], [age] years old, and I work as [job] at [employer]. My gross monthly income is [amount]. \
+I am looking for a home for [number] person/people, from [date]. I do not smoke and have no pets.
+
+I can send proof of income and a landlord reference right away. I would love to come for a viewing \
+and am flexible about the time.
+
+Kind regards,
+[name]
+[phone number]"""
+
+DEFAULTS = {"interval": 10, "desktop": True, "ntfy": False, "ntfy_topic": "", "letter": LETTER, "letter_en": LETTER_EN, "disabled": [],
             "lang": "en", "hidden": []}  # hidden sites are still checked, but not shown and not announced
 
 
@@ -123,7 +137,10 @@ class Core:
 
     @property
     def settings(self):
-        return {**DEFAULTS, **self.get("settings", {})}
+        saved = self.get("settings", {})
+        if "letter_en" not in saved and saved.get("letter", LETTER) != LETTER:
+            saved["letter_en"] = saved["letter"]  # written before there was a letter per language: keep it in both
+        return {**DEFAULTS, **saved}
 
     def save_settings(self, s):
         cur = self.settings
@@ -137,6 +154,7 @@ class Core:
         self.put("settings", dict(interval=min(max(int(s.get("interval", cur["interval"])), 5), 240),
             desktop=bool(s.get("desktop", cur["desktop"])), ntfy=bool(s.get("ntfy", cur["ntfy"])), ntfy_topic=topic,
             lang=s.get("lang", cur["lang"]), letter=str(s.get("letter", cur["letter"]))[:8000],
+            letter_en=str(s.get("letter_en", cur["letter_en"]))[:8000],
             disabled=[x.id for x in self.sources if x.id in s.get("disabled", cur["disabled"])],
             hidden=[x.id for x in self.sources if x.id in s.get("hidden", cur["hidden"])]))
 

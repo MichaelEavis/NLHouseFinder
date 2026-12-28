@@ -34,7 +34,7 @@ You **don't** get alerts for the homes in that first list. After that, you get o
 
 **Handy extras**
 
-- **English or Dutch:** pick your language at the top of the page. It also changes the alerts. Text from the rental sites, and your letter, stay as they are.
+- **English or Dutch:** pick your language at the top of the page. It also changes the alerts. Each language has its own letter: English copies the English one, Dutch the Dutch one. The rental sites themselves are mostly in Dutch.
 - **Letter:** write your reply once and replace everything in [brackets] with your own details. **Copy letter** then fills in the address and rent for each home.
 - **No status:** use this menu to mark a home as interested, responded or viewing. It moves to its own tab, where you can add a note.
 - **Contact:** each home shows how to respond, and the phone number or email address if the site lists one openly. Phone numbers appear gradually after a check. If your letter is finished, clicking an email address opens an email with it already filled in. Kamernet, Kamer.nl and Huurportaal only let you respond through their own site.

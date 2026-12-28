@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 import app
 import notify
 import web
-from core import Core, clean_search, matches
+from core import LETTER_EN, Core, clean_search, matches
 from lxml.html import fromstring as web_tree
 from sources import SOURCES, Huurportaal, IkWilHuren, Source, Wonen123, area, euros, interior, kind, norm_city
 
@@ -201,7 +201,22 @@ class Languages(unittest.TestCase):
         self.assertEqual(used - set(nl), set(), "add the Dutch for these to static/nl.json")
         self.assertEqual(set(nl) - used, set(), "no longer used")
         for en, dutch in nl.items():
-            self.assertEqual(sorted(re.findall(r"\{\w+\}", en)), sorted(re.findall(r"\{\w+\}", dutch)), en)
+            self.assertEqual(sorted(re.findall(r"\{\d\}", en)), sorted(re.findall(r"\{\d\}", dutch)), en)
+
+    def test_english_has_no_dutch(self):
+        words = r"(?i)gestoffeerd|belangstelling|reageer|woning|verhuur|huur\b|kamer\b|straat|\b(de|het|een|van|voor|met|op|vanaf|adres|plaats|prijs|naam|bedrag)\b"
+        texts = list(json.loads((Path(__file__).parent.parent / "static/nl.json").read_text("utf-8"))) + [LETTER_EN]
+        self.assertEqual([t for t in texts if re.search(words, t.replace("Kamer.nl", ""))], [])
+
+    def test_each_language_has_its_own_letter(self):
+        core = Core(":memory:", Client(), [Fake("a")], Notes())
+        self.assertEqual(core.settings["letter_en"], LETTER_EN)
+        core.save_settings({"letter": "Hoi"})
+        self.assertEqual((core.settings["letter"], core.settings["letter_en"]), ("Hoi", LETTER_EN))
+        core.put("settings", {"letter": "My own letter"})  # as an earlier version saved it
+        self.assertEqual(core.settings["letter_en"], "My own letter")
+        core.save_settings({"letter_en": "Hi"})
+        self.assertEqual((core.settings["letter"], core.settings["letter_en"]), ("My own letter", "Hi"))
 
     def test_alerts_follow_the_language(self):
         sent, real = [], notify.desktop

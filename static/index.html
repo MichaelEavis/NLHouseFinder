@@ -32,7 +32,7 @@
   </main>
 </div>
 
-<dialog id="searchDlg"><form method="dialog" id="searchForm">
+<dialog id="searchDlg"><form method="dialog" id="searchForm" novalidate>
   <h2>Search</h2>
   <label>Name <input name="name" maxlength="60" placeholder="Optional"></label>
   <label>Cities, separated by commas <input name="cities" required placeholder="Utrecht, Zeist"></label>
@@ -47,7 +47,7 @@
   <div class="actions"><button type="button" id="delSearch" class="danger">Delete</button><span></span><button type="button" data-close>Cancel</button><button class="primary">Save search</button></div>
 </form></dialog>
 
-<dialog id="setDlg"><form method="dialog" id="setForm">
+<dialog id="setDlg"><form method="dialog" id="setForm" novalidate>
   <h2>Alerts</h2>
   <label>Check every (minutes, at least 5) <input name="interval" type="number" min="5" max="240" required></label>
   <label class="check"><input type="checkbox" name="desktop"> Windows notification on this computer</label>
@@ -59,9 +59,9 @@
   <div class="actions"><button type="button" id="testAlert">Save and send a test</button><span></span><button type="button" data-close>Cancel</button><button class="primary">Save</button></div>
 </form></dialog>
 
-<dialog id="letterDlg"><form method="dialog" id="letterForm">
+<dialog id="letterDlg"><form method="dialog" id="letterForm" novalidate>
   <h2>Response letter</h2>
-  <p class="hint">Replace everything in [brackets] once. {adres}, {plaats}, {prijs} and {site} are filled in for each home when you press Copy letter.</p>
+  <p class="hint">Replace everything in [brackets] once. {address}, {city}, {rent} and {site} are filled in for each home when you press Copy letter.</p>
   <label>Letter <textarea name="letter" rows="17" maxlength="8000"></textarea></label>
   <p class="error" role="alert"></p>
   <div class="actions"><span></span><button type="button" data-close>Cancel</button><button class="primary">Save letter</button></div>

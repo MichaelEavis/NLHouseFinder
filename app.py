@@ -85,7 +85,7 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path == "/api/scan":
                 c.wake.set()
             elif self.path == "/api/test":
-                demo = dict(title="Voorbeeldstraat 1", city="Test", price=1200, area=60, source="test", url=notify.APP_URL)
+                demo = dict(title=notify.say(c.settings["lang"], "Example Street") + " 1", city="Test", price=1200, area=60, source="test", url=notify.APP_URL)
                 err = notify.send(c.settings, [demo], {"test": notify.say(c.settings["lang"], "test alert")})
                 if err:
                     return self.reply(502, {"error": err})

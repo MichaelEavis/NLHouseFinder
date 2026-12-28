@@ -27,6 +27,11 @@ $id = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.
 """
 
 
+def place(l, lang):
+    title = say(lang, "Address not given") if l["title"] == "Address not given" else l["title"]
+    return f"{title}, {l['city']}"
+
+
 def line(l, lang="en"):
     bits = [f"€{l['price']}" if l["price"] else say(lang, "rent not stated"), f"{l['area']} m²" if l["area"] else None]
     return " · ".join(b for b in bits if b)
@@ -59,9 +64,9 @@ def send(conf, hits, names):
     """Send alerts; return an error text or None. More than three hits become one alert."""
     lang = conf.get("lang", "en")
     if len(hits) > 3:
-        msgs = [(say(lang, "{0} new homes", len(hits)), "\n".join(f"{l['title']}, {l['city']}: {line(l, lang)}" for l in hits[:5]), None)]
+        msgs = [(say(lang, "{0} new homes", len(hits)), "\n".join(f"{place(l, lang)}: {line(l, lang)}" for l in hits[:5]), None)]
     else:
-        msgs = [(f"{l['title']}, {l['city']}", f"{line(l, lang)} · {names.get(l['source'], l['source'])}{call(l)}", l["url"]) for l in hits]
+        msgs = [(place(l, lang), f"{line(l, lang)} · {names.get(l['source'], l['source'])}{call(l)}", l["url"]) for l in hits]
     errors = []
     for title, body, url in msgs:
         if conf["desktop"]:
