@@ -4,10 +4,18 @@ import json
 import os
 import subprocess
 import urllib.request
+from pathlib import Path
 from xml.sax.saxutils import escape
 
 APP_URL = "http://127.0.0.1:8377/"
 NTFY = "https://ntfy.sh/"
+# All text is written in English in the code; this file holds the Dutch for each of them. The page uses it too.
+DUTCH = json.loads((Path(__file__).parent / "static" / "nl.json").read_text("utf-8"))
+
+
+def say(lang, text, *values):
+    return (DUTCH.get(text, text) if lang == "nl" else text).format(*values)
+
 
 TOAST = r"""
 [void][Windows.UI.Notifications.ToastNotificationManager,Windows.UI.Notifications,ContentType=WindowsRuntime]
@@ -19,8 +27,8 @@ $id = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.
 """
 
 
-def line(l):
-    bits = [f"€{l['price']}" if l["price"] else "rent not stated", f"{l['area']} m²" if l["area"] else None]
+def line(l, lang="en"):
+    bits = [f"€{l['price']}" if l["price"] else say(lang, "rent not stated"), f"{l['area']} m²" if l["area"] else None]
     return " · ".join(b for b in bits if b)
 
 
@@ -49,10 +57,11 @@ def phone(topic, title, body, url):
 
 def send(conf, hits, names):
     """Send alerts; return an error text or None. More than three hits become one alert."""
+    lang = conf.get("lang", "en")
     if len(hits) > 3:
-        msgs = [(f"{len(hits)} new homes", "\n".join(f"{l['title']}, {l['city']}: {line(l)}" for l in hits[:5]), None)]
+        msgs = [(say(lang, "{0} new homes", len(hits)), "\n".join(f"{l['title']}, {l['city']}: {line(l, lang)}" for l in hits[:5]), None)]
     else:
-        msgs = [(f"{l['title']}, {l['city']}", f"{line(l)} · {names.get(l['source'], l['source'])}{call(l)}", l["url"]) for l in hits]
+        msgs = [(f"{l['title']}, {l['city']}", f"{line(l, lang)} · {names.get(l['source'], l['source'])}{call(l)}", l["url"]) for l in hits]
     errors = []
     for title, body, url in msgs:
         if conf["desktop"]:

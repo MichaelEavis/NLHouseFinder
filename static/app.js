@@ -3,7 +3,33 @@ const $ = (id) => document.getElementById(id);
 const KINDS = { room: "Room", studio: "Studio", apartment: "Apartment", house: "House" };
 const INTERIORS = { shell: "Unfurnished shell", upholstered: "With flooring (gestoffeerd)", furnished: "Furnished" };
 const TABS = { "": "Matches", interested: "Interested", responded: "Responded", viewing: "Viewing", hidden: "Hidden" };
-let S = null, tab = "", limit = 60, editing = null, lastDraw = "";
+const MONTHS = ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];
+let S = null, NL = {}, tab = "", limit = 60, editing = null, lastDraw = "";
+
+// Text is written in English here and in index.html. nl.json has the Dutch, and {0} marks a value.
+const T = (text, ...v) => ((S?.settings.lang === "nl" && NL[text]) || text).replace(/\{(\d)\}/g, (_, i) => v[i]);
+// Messages from the app itself: translate each part, numbers aside. Technical parts stay as they are.
+const TM = (msg) => (msg || "").replace(/ValueError: /g, "").split(/(: )/).map((p) => {
+  const whole = (t) => { const n = []; const key = t.replace(/\d+/g, (d) => `{${n.push(d) - 1}}`); return [key, n]; };
+  const [key, n] = whole(p);
+  return NL[key] ? T(key, ...n) : p.split("; ").map((q) => { const [k, m] = whole(q); return NL[k] ? T(k, ...m) : q; }).join("; ");
+}).join("");
+const words = fetch("/nl.json").then((r) => r.json()).then((d) => { NL = d; }).catch(() => {});
+const fixed = [];  // the text in index.html
+for (const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); w.nextNode();) {
+  const n = w.currentNode, text = n.data.trim();
+  if (text) fixed.push(() => { n.data = n.data.replace(n.data.trim(), () => T(text)); });
+}
+for (const a of ["placeholder", "aria-label"]) for (const el of document.querySelectorAll(`[${a}]`)) {
+  const text = el.getAttribute(a);
+  fixed.push(() => el.setAttribute(a, T(text)));
+}
+function translatePage() {
+  const lang = S.settings.lang;
+  if (document.documentElement.lang === lang) return;
+  document.documentElement.lang = $("lang").value = lang;
+  fixed.forEach((f) => f());
+}
 
 function h(tag, props = {}, ...kids) {
   const el = document.createElement(tag);
@@ -20,9 +46,17 @@ const link = (url, props, ...kids) => h("a", { href: url.startsWith("https://") 
 const money = (n) => "€" + n.toLocaleString("nl-NL");
 function ago(t) {
   const m = Math.max(0, Math.round((S.now - t) / 60));
-  if (m < 1) return "just now";
-  if (m < 60) return `${m} min ago`;
-  return m < 2880 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
+  if (m < 1) return T("just now");
+  if (m < 60) return T("{0} min ago", m);
+  return m < 2880 ? T("{0} h ago", Math.round(m / 60)) : T("{0} days ago", Math.round(m / 1440));
+}
+// Sites write dates in their own way ("Per direct", "Jan 9, 2027", "9 januari 2027"): show them all alike.
+function available(v) {
+  if (/^(per direct|direct|immediately|now)$/i.test(v)) return T("available immediately");
+  const t = v.replace(/^(vanaf|from) /i, ""), month = (w) => MONTHS.indexOf({ mar: "mrt", maa: "mrt", may: "mei", oct: "okt" }[w.slice(0, 3).toLowerCase()] || w.slice(0, 3).toLowerCase());
+  const nl = /^(\d{1,2}) ([a-z]+)\.? (\d{4})$/i.exec(t), en = /^([a-z]+)\.? (\d{1,2}), (\d{4})$/i.exec(t), iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(t);
+  const d = nl ? [nl[3], month(nl[2]), nl[1]] : en ? [en[3], month(en[1]), en[2]] : iso ? [iso[1], iso[2] - 1, iso[3]] : null;
+  return T("available {0}", d && d[1] >= 0 ? new Date(...d).toLocaleDateString("nl-NL") : t.toLowerCase());
 }
 function toast(msg) {
   $("toast").textContent = msg; $("toast").classList.add("on");
@@ -31,18 +65,19 @@ function toast(msg) {
 async function post(path, data) {
   const r = await fetch("/api/" + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
   const d = await r.json();
-  if (!r.ok) throw new Error(d.error);
+  if (!r.ok) throw new Error(TM(d.error));
 }
 async function load(force) {
   try {
     const r = await fetch("/api/state");
     if (!r.ok) throw new Error();
+    await words;
     S = await r.json();
   } catch {
-    $("scan").textContent = "NLHouseFinder is not running. Start it again from its folder.";
+    $("scan").textContent = T("NLHouseFinder is not running. Start it again from its folder.");
     return;
   }
-  status();
+  translatePage(); status();
   const { now, next_scan, scanning, ...rest } = { ...S, listings: S.listings.map(({ contact, ...l }) => l) };
   const sig = JSON.stringify(rest);
   if (force || (sig !== lastDraw && !document.activeElement?.matches("#list input, #list select"))) { lastDraw = sig; draw(); }
@@ -54,7 +89,7 @@ async function load(force) {
 function status() {
   const active = S.searches.some((s) => s.active);
   const next = Math.max(1, Math.round((S.next_scan - S.now) / 60));
-  $("scan").textContent = S.scanning ? "Checking sites…" : !active ? "" : S.scanned_at ? `Checked ${ago(S.scanned_at)}, next in ${next} min` : "Starting…";
+  $("scan").textContent = S.scanning ? T("Checking sites…") : !active ? "" : S.scanned_at ? T("Checked {0}, next in {1} min", ago(S.scanned_at), next) : T("Starting…");
   $("scanNow").disabled = S.scanning || !active;
 }
 async function showSite(id, on) {
@@ -66,25 +101,25 @@ async function showSite(id, on) {
 }
 function describe(s) {
   const b = [s.name !== s.cities.join(", ") && s.cities.join(", ")];
-  if (s.min_price || s.max_price) b.push(s.max_price ? (s.min_price ? `${money(s.min_price)} to ${money(s.max_price)}` : `up to ${money(s.max_price)}`) : `from ${money(s.min_price)}`);
-  if (s.min_area) b.push(`${s.min_area} m² or more`);
-  if (s.min_bedrooms) b.push(`${s.min_bedrooms}+ bedrooms`);
-  if (s.kinds.length) b.push(s.kinds.map((k) => KINDS[k].toLowerCase()).join(" or "));
-  if (s.interiors.length) b.push(s.interiors.map((k) => INTERIORS[k].toLowerCase()).join(" or "));
-  return b.filter(Boolean).join(", ") || "Any home";
+  if (s.min_price || s.max_price) b.push(s.max_price ? (s.min_price ? T("{0} to {1}", money(s.min_price), money(s.max_price)) : T("up to {0}", money(s.max_price))) : T("from {0}", money(s.min_price)));
+  if (s.min_area) b.push(T("{0} m² or more", s.min_area));
+  if (s.min_bedrooms) b.push(T("{0}+ bedrooms", s.min_bedrooms));
+  if (s.kinds.length) b.push(s.kinds.map((k) => T(KINDS[k]).toLowerCase()).join(` ${T("or")} `));
+  if (s.interiors.length) b.push(s.interiors.map((k) => T(INTERIORS[k]).toLowerCase()).join(` ${T("or")} `));
+  return b.filter(Boolean).join(", ") || T("Any home");
 }
 function draw() {
-  $("banner").hidden = !S.alert_error; $("banner").textContent = S.alert_error || "";
+  $("banner").hidden = !S.alert_error; $("banner").textContent = TM(S.alert_error);
   $("searches").replaceChildren(...S.searches.map((s) => h("div", { class: "search" + (s.active ? "" : " off") }, h("b", {}, s.name), h("p", {}, describe(s)),
-    h("div", {}, h("button", { class: "small", onclick: () => editSearch(s) }, "Edit"),
-      h("button", { class: "small", onclick: () => saveSearches(S.searches.map((x) => x.id === s.id ? { ...x, active: !x.active } : x)) }, s.active ? "Pause" : "Resume")))));
+    h("div", {}, h("button", { class: "small", onclick: () => editSearch(s) }, T("Edit")),
+      h("button", { class: "small", onclick: () => saveSearches(S.searches.map((x) => x.id === s.id ? { ...x, active: !x.active } : x)) }, s.active ? T("Pause") : T("Resume"))))));
   $("sources").replaceChildren(...S.sources.map((s) => {
     const off = S.settings.disabled.includes(s.id);
     let note = null;
-    if (!off && s.error) note = s.pause_until > S.now ? `Paused until ${new Date(s.pause_until * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}: ${s.error}` : s.error;
-    else if (!off && s.ok_at && !s.found && s.ever && !s.national) note = "Found homes before, now none. The site may have changed.";
+    if (!off && s.error) note = s.pause_until > S.now ? T("Paused until {0}", new Date(s.pause_until * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })) + ": " + TM(s.error) : TM(s.error);
+    else if (!off && s.ok_at && !s.found && s.ever && !s.national) note = T("Found homes before, now none. The site may have changed.");
     const shown = !S.settings.hidden.includes(s.id);
-    return h("li", { class: shown ? null : "off" }, h("div", { class: "r" }, h("input", { type: "checkbox", id: "show-" + s.id, checked: shown, "aria-label": `Show homes from ${s.name}`, onchange: (e) => showSite(s.id, e.target.checked) }), link(s.home, {}, s.name), h("span", {}, off ? "off" : s.ok_at || s.error ? `${s.known} ${s.known === 1 ? "home" : "homes"}` : "not checked yet")), note && h("div", { class: "warn" }, note));
+    return h("li", { class: shown ? null : "off" }, h("div", { class: "r" }, h("input", { type: "checkbox", id: "show-" + s.id, checked: shown, "aria-label": T("Show homes from {0}", s.name), onchange: (e) => showSite(s.id, e.target.checked) }), link(s.home, {}, s.name), h("span", {}, off ? T("off") : s.ok_at || s.error ? (s.known === 1 ? T("{0} home", 1) : T("{0} homes", s.known)) : T("not checked yet"))), note && h("div", { class: "warn" }, note));
   }));
   const active = S.searches.filter((s) => s.active);
   $("manual").hidden = !active.length;
@@ -99,19 +134,19 @@ function draw() {
 function drawList() {
   const free = $("free").checked, paid = new Set(S.sources.filter((s) => s.paid).map((s) => s.id));
   const pool = S.listings.filter((l) => !free || !paid.has(l.source) || l.also.some((a) => !paid.has(a.source)));
-  $("tabs").replaceChildren(...Object.entries(TABS).map(([k, v]) => h("button", { "aria-pressed": String(k === tab), onclick: () => { tab = k; limit = 60; drawList(); } }, `${v} ${pool.filter((l) => (l.stage || "") === k).length}`)));
+  $("tabs").replaceChildren(...Object.entries(TABS).map(([k, v]) => h("button", { "aria-pressed": String(k === tab), onclick: () => { tab = k; limit = 60; drawList(); } }, `${T(v)} ${pool.filter((l) => (l.stage || "") === k).length}`)));
   const rows = pool.filter((l) => (l.stage || "") === tab);
   const by = $("sort").value;
   if (by === "price") rows.sort((a, b) => (a.price ?? 1e9) - (b.price ?? 1e9));
   if (by === "area") rows.sort((a, b) => (b.area ?? 0) - (a.area ?? 0));
   if (!rows.length) return $("list").replaceChildren(empty());
-  $("list").replaceChildren(...rows.slice(0, limit).map(item), ...(rows.length > limit ? [h("button", { onclick: () => { limit += 60; drawList(); } }, `Show more (${rows.length - limit})`)] : []));
+  $("list").replaceChildren(...rows.slice(0, limit).map(item), ...(rows.length > limit ? [h("button", { onclick: () => { limit += 60; drawList(); } }, T("Show more ({0})", rows.length - limit))] : []));
 }
 function empty() {
-  if (!S.searches.length) return h("div", { class: "empty" }, h("b", {}, "Where do you want to live?"), h("p", {}, "Add a search and NLHouseFinder starts checking right away."), h("button", { class: "primary", onclick: () => editSearch(null) }, "Add search"));
-  if (tab) return h("div", { class: "empty" }, h("b", {}, `Nothing under ${TABS[tab]}`), h("p", {}, "Set a home's status in the Matches list to keep it here."));
-  if (S.settings.hidden.length && S.scanned_at) return h("div", { class: "empty" }, h("b", {}, "No matches from the sites you show"), h("p", {}, "Tick more sites on the left to see their homes."));
-  return h("div", { class: "empty" }, h("b", {}, S.scanning || !S.scanned_at ? "First check is running" : "No matches right now"), h("p", {}, S.scanning || !S.scanned_at ? "This can take a minute or two, because the sites are visited slowly on purpose." : "You get an alert when one appears. A higher rent or an extra city gives more results."));
+  if (!S.searches.length) return h("div", { class: "empty" }, h("b", {}, T("Where do you want to live?")), h("p", {}, T("Add a search and NLHouseFinder starts checking right away.")), h("button", { class: "primary", onclick: () => editSearch(null) }, T("Add search")));
+  if (tab) return h("div", { class: "empty" }, h("b", {}, T("Nothing under {0}", T(TABS[tab]))), h("p", {}, T("Set a home's status in the Matches list to keep it here.")));
+  if (S.settings.hidden.length && S.scanned_at) return h("div", { class: "empty" }, h("b", {}, T("No matches from the sites you show")), h("p", {}, T("Tick more sites on the left to see their homes.")));
+  return h("div", { class: "empty" }, h("b", {}, S.scanning || !S.scanned_at ? T("First check is running") : T("No matches right now")), h("p", {}, S.scanning || !S.scanned_at ? T("This can take a minute or two, because the sites are visited slowly on purpose.") : T("You get an alert when one appears. A higher rent or an extra city gives more results.")));
 }
 // Huurportaal and Kamer.nl show resized copies of photos, which fail for some. Then try the original photo.
 function original(url) {
@@ -131,19 +166,19 @@ function item(l) {
   const s = src(l.source);
   const isNew = !!l.fresh && S.now - l.first_seen < 86400;
   const save = (stage, note) => post("mark", { id: l.id, stage, note }).then(() => load(true)).catch((e) => toast(e.message));
-  const facts = [KINDS[l.kind], l.area && `${l.area} m²`, l.bedrooms && `${l.bedrooms} bedroom${l.bedrooms > 1 ? "s" : ""}`, INTERIORS[l.interior], l.available && `available ${/^\d{4}-/.test(l.available) ? new Date(l.available).toLocaleDateString("nl-NL") : l.available.toLowerCase()}`];
-  const seen = l.posted_days !== null ? (l.posted_days ? `posted ${l.posted_days} day${l.posted_days > 1 ? "s" : ""} ago` : "posted today") : `found ${ago(l.first_seen)}`;
+  const facts = [KINDS[l.kind] && T(KINDS[l.kind]), l.area && `${l.area} m²`, l.bedrooms && (l.bedrooms > 1 ? T("{0} bedrooms", l.bedrooms) : T("{0} bedroom", 1)), INTERIORS[l.interior] && T(INTERIORS[l.interior]), l.available && available(l.available)];
+  const seen = l.posted_days !== null ? (l.posted_days > 1 ? T("posted {0} days ago", l.posted_days) : l.posted_days ? T("posted {0} day ago", 1) : T("posted today")) : T("found {0}", ago(l.first_seen));
   return h("article", { class: "item" },
-    h("div", { class: "pic" }, "No photo", l.image && photo(l.image)),
+    h("div", { class: "pic" }, T("No photo"), l.image && photo(l.image)),
     h("div", { class: "body" },
-      h("div", { class: "top" }, h("h3", {}, link(l.url, {}, `${l.title}, ${l.city}`), isNew && h("span", { class: "tag" }, "New")),
-        h("div", { class: "price" }, l.price ? money(l.price) : "Rent not stated", l.price_note && h("small", {}, l.price_note))),
+      h("div", { class: "top" }, h("h3", {}, link(l.url, {}, `${l.title}, ${l.city}`), isNew && h("span", { class: "tag" }, T("New"))),
+        h("div", { class: "price" }, l.price ? money(l.price) : T("Rent not stated"), l.price_note && h("small", {}, TM(l.price_note)))),
       h("p", { class: "facts" }, facts.filter(Boolean).join(" · ")),
-      h("p", { class: "meta" }, `${s.name}, ${seen}` + (s.paid ? ". Replying may need a paid account" : ""), ...l.also.flatMap((a) => [". Also on ", link(a.url, {}, src(a.source).name)])),
+      h("p", { class: "meta" }, `${s.name}, ${seen}` + (s.paid ? ". " + T("Replying may need a paid account") : ""), ...l.also.flatMap((a) => [`. ${T("Also on")} `, link(a.url, {}, src(a.source).name)])),
       contact(l),
-      h("div", { class: "do" }, link(l.url, { class: "btn primary" }, "Open"), h("button", { onclick: () => copyLetter(l, s.name) }, "Copy letter"),
-        h("select", { "aria-label": "Status", onchange: (e) => save(e.target.value, l.note || "") }, ...Object.entries(TABS).map(([k, v]) => { const o = h("option", { value: k }, k ? v : "No status"); o.selected = k === (l.stage || ""); return o; })),
-        l.stage ? h("input", { value: l.note || "", placeholder: "Note, saved when you leave the field", "aria-label": "Note", maxlength: 2000, onchange: (e) => save(l.stage, e.target.value) }) : h("button", { onclick: () => save("hidden", "") }, "Hide"))));
+      h("div", { class: "do" }, link(l.url, { class: "btn primary" }, T("Open")), h("button", { onclick: () => copyLetter(l, s.name) }, T("Copy letter")),
+        h("select", { "aria-label": T("Status"), onchange: (e) => save(e.target.value, l.note || "") }, ...Object.entries(TABS).map(([k, v]) => { const o = h("option", { value: k }, k ? T(v) : T("No status")); o.selected = k === (l.stage || ""); return o; })),
+        l.stage ? h("input", { value: l.note || "", placeholder: T("Note, saved when you leave the field"), "aria-label": T("Note"), maxlength: 2000, onchange: (e) => save(l.stage, e.target.value) }) : h("button", { onclick: () => save("hidden", "") }, T("Hide")))));
 }
 function letterFor(l, site) {
   const v = { adres: l.title, plaats: l.city, prijs: l.price ? money(l.price) : "de gevraagde huur", site };
@@ -160,16 +195,16 @@ function contact(l) {
     kids.push(h("a", { href: ready && full.length < 2000 ? full : mail }, c.email));  // some mail apps fail on longer links
   }
   const line = kids.flatMap((k, i) => (i ? [" · ", k] : [k]));
-  if (line.length && c.name) line.push(` (${c.name})`);
-  return h("p", { class: "contact", id: "contact-" + l.id, "data-v": JSON.stringify(l.contact) }, h("b", {}, "Contact "), ...line,
-    c.how && [line.length ? h("br") : null, link(c.reply || l.url, {}, c.how)]);
+  if (line.length && c.name) line.push(` (${T(c.name)})`);
+  return h("p", { class: "contact", id: "contact-" + l.id, "data-v": JSON.stringify(l.contact) }, h("b", {}, T("Contact") + " "), ...line,
+    c.how && [line.length ? h("br") : null, link(c.reply || l.url, {}, T(c.how))]);
 }
 async function copyLetter(l, site) {
   const out = letterFor(l, site);
-  try { await navigator.clipboard.writeText(out); } catch { return toast("The browser did not allow copying."); }
-  toast(/\[[^\]]+\]/.test(out) ? "Copied, but it still has [brackets]. Fill those in under Letter." : "Letter copied");
+  try { await navigator.clipboard.writeText(out); } catch { return toast(T("The browser did not allow copying.")); }
+  toast(/\[[^\]]+\]/.test(out) ? T("Copied, but it still has [brackets]. Fill those in under Letter.") : T("Letter copied"));
 }
-function boxes(el, opts, on) { el.replaceChildren(...Object.entries(opts).map(([k, v]) => h("label", {}, h("input", { type: "checkbox", value: k, checked: on.includes(k) }), v))); }
+function boxes(el, opts, on) { el.replaceChildren(...Object.entries(opts).map(([k, v]) => h("label", {}, h("input", { type: "checkbox", value: k, checked: on.includes(k) }), T(v)))); }
 const picked = (el) => [...el.querySelectorAll("input:checked")].map((i) => i.value);
 async function saveSearches(list) { try { await post("searches", { searches: list }); await load(true); } catch (e) { toast(e.message); } }
 
@@ -196,7 +231,7 @@ onSave("searchForm", "searchDlg", (f) => {
   return post("searches", { searches: editing ? S.searches.map((x) => x.id === editing.id ? s : x) : [...S.searches, s] });
 });
 $("delSearch").onclick = async () => {
-  if (!confirm(`Delete the search "${editing.name}"?`)) return;
+  if (!confirm(T('Delete the search "{0}"?', editing.name))) return;
   await saveSearches(S.searches.filter((x) => x.id !== editing.id)); $("searchDlg").close();
 };
 const saveSettings = (f) => post("settings", { interval: f.interval.value, desktop: f.desktop.checked, ntfy: f.ntfy.checked, ntfy_topic: f.ntfy_topic.value,
@@ -205,8 +240,8 @@ onSave("setForm", "setDlg", saveSettings);
 onSave("letterForm", "letterDlg", (f) => post("settings", { letter: f.letter.value }));
 $("testAlert").onclick = async () => {
   const f = $("setForm").elements, err = $("setForm").querySelector(".error"); err.textContent = "";
-  if (!f.desktop.checked && !f.ntfy.checked) { err.textContent = "Tick at least one kind of alert first."; return; }
-  try { await saveSettings(f); await post("test", {}); toast("Test sent"); await load(true); } catch (e) { err.textContent = e.message; }
+  if (!f.desktop.checked && !f.ntfy.checked) { err.textContent = T("Tick at least one kind of alert first."); return; }
+  try { await saveSettings(f); await post("test", {}); toast(T("Test sent")); await load(true); } catch (e) { err.textContent = e.message; }
 };
 $("openSettings").onclick = () => {
   const f = $("setForm").elements, c = S.settings;
@@ -215,6 +250,7 @@ $("openSettings").onclick = () => {
   boxes($("srcChecks"), Object.fromEntries(S.sources.map((s) => [s.id, s.name])), S.sources.map((s) => s.id).filter((id) => !c.disabled.includes(id)));
   $("setForm").querySelector(".error").textContent = ""; $("setDlg").showModal();
 };
+$("lang").onchange = async (e) => { try { await post("settings", { lang: e.target.value }); } catch (x) { toast(x.message); } await load(true); };
 $("openLetter").onclick = () => { $("letterForm").elements.letter.value = S.settings.letter; $("letterDlg").showModal(); };
 $("addSearch").onclick = () => editSearch(null);
 $("scanNow").onclick = async () => { try { await post("scan", {}); setTimeout(load, 400); } catch (e) { toast(e.message); } };

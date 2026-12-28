@@ -58,7 +58,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.local():
             return
-        files = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/style.css": ("style.css", "text/css")}
+        files = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/style.css": ("style.css", "text/css"),
+                 "/nl.json": ("nl.json", "application/json")}
         path = self.path.split("?")[0]
         if path in files:
             self.reply(200, (HERE / "static" / files[path][0]).read_bytes(), files[path][1])
@@ -85,7 +86,7 @@ class Handler(BaseHTTPRequestHandler):
                 c.wake.set()
             elif self.path == "/api/test":
                 demo = dict(title="Voorbeeldstraat 1", city="Test", price=1200, area=60, source="test", url=notify.APP_URL)
-                err = notify.send(c.settings, [demo], {"test": "test alert"})
+                err = notify.send(c.settings, [demo], {"test": notify.say(c.settings["lang"], "test alert")})
                 if err:
                     return self.reply(502, {"error": err})
             else:
@@ -115,7 +116,7 @@ def main():
     prepare_data(DATA)
     Handler.core = Core(DATA / "homes.db")
     threading.Thread(target=Handler.core.run, daemon=True).start()
-    print(f"NLHouseFinder runs at {notify.APP_URL}  Close this window to stop it.")
+    print(notify.say(Handler.core.settings["lang"], "NLHouseFinder runs at {0}  Close this window to stop it.", notify.APP_URL))
     if show:
         webbrowser.open(notify.APP_URL)
     try:

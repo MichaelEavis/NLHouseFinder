@@ -12,7 +12,7 @@ button:hover,.btn:hover{border-color:var(--brand)}button:disabled{opacity:.55;cu
 .primary{background:var(--brand);border-color:var(--brand);color:var(--on);font-weight:600}
 .small{padding:2px 10px;font-size:14px}.danger{color:var(--bad)}
 :focus-visible{outline:2px solid var(--brand);outline-offset:2px}
-#banner{margin:0;padding:9px 24px;background:var(--newbg);color:var(--new)}
+header select{padding:6px 9px}#banner{margin:0;padding:9px 24px;background:var(--newbg);color:var(--new)}
 .cols{display:grid;grid-template-columns:270px minmax(0,1fr);gap:28px;max-width:1240px;margin:0 auto;padding:22px 24px}
 aside section{margin-bottom:26px}.head{display:flex;justify-content:space-between;align-items:start}
 .search{background:var(--card);border:1px solid var(--line);border-radius:9px;padding:10px 12px;margin-bottom:8px}

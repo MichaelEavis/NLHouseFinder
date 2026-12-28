@@ -37,7 +37,7 @@ Met vriendelijke groet,
 [telefoonnummer]"""
 
 DEFAULTS = {"interval": 10, "desktop": True, "ntfy": False, "ntfy_topic": "", "letter": LETTER, "disabled": [],
-            "hidden": []}  # hidden sites are still checked, but not shown and not announced
+            "lang": "en", "hidden": []}  # hidden sites are still checked, but not shown and not announced
 
 
 def matches(l, s):
@@ -132,9 +132,11 @@ class Core:
             raise ValueError("The phone topic needs 8 to 64 letters, digits, - or _.")
         if s.get("ntfy", cur["ntfy"]) and not topic:
             raise ValueError("Phone alerts need a topic.")
+        if s.get("lang", cur["lang"]) not in ("en", "nl"):
+            raise ValueError("Unknown language.")
         self.put("settings", dict(interval=min(max(int(s.get("interval", cur["interval"])), 5), 240),
             desktop=bool(s.get("desktop", cur["desktop"])), ntfy=bool(s.get("ntfy", cur["ntfy"])), ntfy_topic=topic,
-            letter=str(s.get("letter", cur["letter"]))[:8000],
+            lang=s.get("lang", cur["lang"]), letter=str(s.get("letter", cur["letter"]))[:8000],
             disabled=[x.id for x in self.sources if x.id in s.get("disabled", cur["disabled"])],
             hidden=[x.id for x in self.sources if x.id in s.get("hidden", cur["hidden"])]))
 

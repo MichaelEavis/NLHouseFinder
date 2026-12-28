@@ -1,3 +1,5 @@
+import json
+import re
 import sys
 import tempfile
 import unittest
@@ -8,7 +10,8 @@ import app
 import notify
 import web
 from core import Core, clean_search, matches
-from sources import Huurportaal, IkWilHuren, Source, Wonen123, area, euros, interior, kind, norm_city
+from lxml.html import fromstring as web_tree
+from sources import SOURCES, Huurportaal, IkWilHuren, Source, Wonen123, area, euros, interior, kind, norm_city
 
 
 def L(key, **kw):
@@ -176,6 +179,52 @@ class Contacts(unittest.TestCase):
         for _ in range(2):
             self.core.fill_contacts(self.core.state()["listings"])
         self.assertEqual(len(self.pages()), 1)
+
+
+class Languages(unittest.TestCase):
+    def test_every_text_has_dutch(self):
+        root = Path(__file__).parent.parent
+        read = lambda f: (root / f).read_text("utf-8")
+        nl, js, page = json.loads(read("static/nl.json")), read("static/app.js"), web_tree(read("static/index.html"))
+        used = {m[1] or m[2] for m in re.finditer(r"""\bT\((?:"([^"]+)"|'([^']+)')""", js)}
+        for name in ("KINDS", "INTERIORS", "TABS"):
+            used |= set(re.findall(r': "([^"]+)"', re.search(rf"const {name} = {{(.+?)}};", js)[1]))
+        used |= {t.strip() for t in page.xpath("//body//text()|//@placeholder|//@aria-label") if t.strip()}
+        used |= {s.how for s in SOURCES}
+        for f in ("core.py", "web.py", "app.py", "notify.py"):
+            for m in re.finditer(r"""(?:ValueError|Blocked|RuntimeError)\(f?"([^"]+)"|"error": "([^"]+)"|else "(That [^"]+)"|append\(f"(\w+ alert failed): """
+                                 r"""|say\([^"\n]+(?:"lang"\], )?"([^"]+)\"""", read(f)):
+                n = iter(range(9))
+                used.add(re.sub(r"\{[^}]*\}|\d+", lambda _: "{%d}" % next(n), next(g for g in m.groups() if g)))
+        used |= {"MVGM, general number, also WhatsApp", "excl. service costs", "excl. €{0} service", "incl. utilities", "excl. utilities"}
+        used -= {"NLHouseFinder", "English", "Nederlands"}
+        self.assertEqual(used - set(nl), set(), "add the Dutch for these to static/nl.json")
+        self.assertEqual(set(nl) - used, set(), "no longer used")
+        for en, dutch in nl.items():
+            self.assertEqual(sorted(re.findall(r"\{\w+\}", en)), sorted(re.findall(r"\{\w+\}", dutch)), en)
+
+    def test_alerts_follow_the_language(self):
+        sent, real = [], notify.desktop
+        notify.desktop = lambda title, body, url: sent.append((title, body))
+        try:
+            home = dict(L("1", price=None), source="a")
+            for lang in ("en", "nl"):
+                conf = dict(desktop=True, ntfy=False, ntfy_topic="", lang=lang)
+                notify.send(conf, [home], {"a": "A"})
+                notify.send(conf, [home] * 4, {"a": "A"})
+        finally:
+            notify.desktop = real
+        self.assertEqual([sent[0][1], sent[1][0], sent[2][1], sent[3][0]],
+                         ["rent not stated · 50 m² · A", "4 new homes", "huur niet vermeld · 50 m² · A", "4 nieuwe woningen"])
+
+    def test_language_is_kept(self):
+        core = Core(":memory:", Client(), [Fake("a")], Notes())
+        self.assertEqual(core.settings["lang"], "en")
+        core.save_settings({"lang": "nl"})
+        core.save_settings({"interval": 15})
+        self.assertEqual(core.settings["lang"], "nl")
+        with self.assertRaises(ValueError):
+            core.save_settings({"lang": "xx"})
 
 
 class Rules(unittest.TestCase):
